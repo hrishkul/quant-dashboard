@@ -1,0 +1,59 @@
+# Multi-Agent Quant OS — Walkthrough
+
+## Architecture
+
+```mermaid
+graph TD
+    User["👤 User"] -->|natural language| UI["🖥️ Streamlit Chat UI"]
+    UI --> LLM["🧠 GPT-4.1-mini"]
+    LLM -->|function calling| TR["🔧 Tool Registry (9 tools)"]
+    TR --> QE["📐 Quant Engine"]
+    QE --> DL["📊 Data Layer"]
+    DL --> YF["Yahoo Finance"]
+    DL --> FRED["FRED API"]
+    TR -->|results| LLM
+    LLM -->|formatted response| UI
+```
+
+## How It Works
+
+1. User types a message: *"Analyze AAPL, MSFT, GOOG with equal weights"*
+2. GPT-4.1-mini receives the message + tool schemas
+3. LLM calls [calculate_portfolio_metrics(tickers=["AAPL","MSFT","GOOG"], weights=[0.33,0.33,0.34])](file:///Users/hrishi/Desktop/codes/projects/quant_agent_ag/tools/portfolio_tools.py#25-61)
+4. Tool executes deterministic quant engine → returns JSON
+5. LLM formats results into natural language + suggests follow-ups
+6. **LLM never computes numbers** — always delegates to tools
+
+> [!IMPORTANT]
+> The LLM manages portfolio state across turns. Say "optimize it" in a follow-up and it remembers your tickers.
+
+## Key Files
+
+| File | Purpose |
+|------|---------|
+| [llm_agent.py](file:///Users/hrishi/Desktop/codes/projects/quant_agent_ag/agents/llm_agent.py) | Conversational agent — OpenAI function calling |
+| [main.py](file:///Users/hrishi/Desktop/codes/projects/quant_agent_ag/main.py) | FastAPI with `/api/chat` (message only) |
+| [ui/__init__.py](file:///Users/hrishi/Desktop/codes/projects/quant_agent_ag/ui/__init__.py) | Streamlit pure-chat interface |
+| [tools/](file:///Users/hrishi/Desktop/codes/projects/quant_agent_ag/tools/) | 9 JSON-in/JSON-out tools |
+| [quant_engine/](file:///Users/hrishi/Desktop/codes/projects/quant_agent_ag/quant_engine/) | Deterministic core |
+
+## Test Results — 78/78 ✅
+
+```
+Data           11 passed    Risk          16 passed
+Portfolio      12 passed    Stress        10 passed
+Optimization   11 passed    Integration   18 passed
+```
+
+## Running
+
+```bash
+# 1. Add API key to .env
+echo "OPENAI_API_KEY=sk-your-key" > .env
+
+# 2. Start API
+source .venv/bin/activate && uvicorn main:app --reload
+
+# 3. Start UI (separate terminal)
+source .venv/bin/activate && streamlit run ui/__init__.py
+```

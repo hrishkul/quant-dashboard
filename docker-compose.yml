@@ -1,0 +1,26 @@
+services:
+  quant-os:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: quant-os
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${HOST_API_PORT:-8000}:8000"
+      - "${HOST_UI_PORT:-8501}:8501"
+    volumes:
+      - ./.cache:/app/.cache
+      - ./logs:/app/logs
+      - ./nb_service/logs:/app/nb_service/logs
+    networks:
+      quant_net:
+        ipv4_address: 172.29.0.10
+
+networks:
+  quant_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24

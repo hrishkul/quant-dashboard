@@ -1,0 +1,56 @@
+# Walkthrough — Data Pipeline Fixes + LLM Agent Tests
+
+## Data Pipeline Fixes
+
+Fixed three root causes in [hedge_fund_ingest.py](file:///Users/hrishi/Desktop/codes/projects/quant_agent_ag/data/hedge_fund_ingest.py) that caused XML parse failures, junk ticker symbols, and ticker/weight array mismatches:
+
+### 1. XML Namespace Stripping
+The regex only stripped `xmlns=` declarations but left `ns1:` prefixes on tags, causing `ET.fromstring` failures.
+
+```diff
+-    xml_clean = re.sub(r'\s+xmlns[^"]*"[^"]*"', '', xml_content, count=0)
++    xml_clean = re.sub(r'\s+xmlns(?::\w+)?="[^"]*"', '', xml_content)
++    xml_clean = re.sub(r'<(/?)\w+:', r'<\1', xml_clean)
+```
+
+### 2. Junk Ticker Fallback → CUSIP + Company Name Maps
+Replaced the `words[0][:5].upper()` fallback (which produced `BANK`, `PALAN`, etc.) with:
+- **Expanded CUSIP_MAP** — ~130 entries covering S&P 500, Berkshire holdings, Chinese ADRs
+- **New COMPANY_TICKER_MAP** — ~130 company name → ticker mappings as secondary fallback
+- **Unresolved prefix** — remaining unknowns marked `?NAME` and filtered before DB storage
+
+### 3. Weight Re-normalization
+Weights are re-normalized after filtering unresolved tickers, preventing array length mismatches downstream.
+
+### Verification
+
+| Fund | Before | After |
+|---|---|---|
+| Berkshire Hathaway | 37 holdings, `BANK` for BAC | **41 holdings**, all valid (BAC, MCO, SIRI, STZ…) |
+| Renaissance Technologies | `PALAN`, `UNITE` junk tickers | **127 resolved**, 2786 small-cap filtered cleanly |
+
+---
+
+## LLM Agent Tests
+
+Created [test_llm_agent.py](file:///Users/hrishi/Desktop/codes/projects/quant_agent_ag/tests/test_llm_agent.py) — 9 mocked unit tests for `ConversationalAgent.chat()`:
+
+| Test | Coverage |
+|---|---|
+| [test_simple_response_no_tools](file:///Users/hrishi/Desktop/codes/projects/quant_agent_ag/tests/test_llm_agent.py#146-158) | Plain text reply, no tool calls |
+| [test_single_tool_call_round](file:///Users/hrishi/Desktop/codes/projects/quant_agent_ag/tests/test_llm_agent.py#159-180) | LLM → tool → result → final answer |
+| [test_multi_round_tool_calls](file:///Users/hrishi/Desktop/codes/projects/quant_agent_ag/tests/test_llm_agent.py#181-202) | 2 sequential tool-calling rounds |
+| [test_parallel_tool_calls_single_round](file:///Users/hrishi/Desktop/codes/projects/quant_agent_ag/tests/test_llm_agent.py#203-225) | 2 tool calls in one response |
+| [test_conversation_history_forwarded](file:///Users/hrishi/Desktop/codes/projects/quant_agent_ag/tests/test_llm_agent.py#226-246) | Multi-turn context passed correctly |
+| [test_max_tool_rounds_exhaustion](file:///Users/hrishi/Desktop/codes/projects/quant_agent_ag/tests/test_llm_agent.py#247-268) | Forced final response after N rounds |
+| [test_tool_invocation_error](file:///Users/hrishi/Desktop/codes/projects/quant_agent_ag/tests/test_llm_agent.py#269-286) | Tool failure recorded and fed back |
+| [test_malformed_tool_arguments](file:///Users/hrishi/Desktop/codes/projects/quant_agent_ag/tests/test_llm_agent.py#287-305) | Invalid JSON raises `JSONDecodeError` |
+| [test_response_structure_always_valid](file:///Users/hrishi/Desktop/codes/projects/quant_agent_ag/tests/test_llm_agent.py#306-326) | Return dict always has required keys |
+
+### Test Results
+
+```
+27 passed in 1.52s
+```
+
+All 18 existing integration tests + 9 new LLM agent tests pass with no regressions.
